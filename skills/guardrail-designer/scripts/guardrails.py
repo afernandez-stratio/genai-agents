@@ -6,9 +6,9 @@ call runs as the operating user (the certificate's CN): genai-api only lets a Ge
 administrator create, edit, test, submit and delete drafts, and prepare, test, submit and
 discard the modification of a published guardrail.
 
-Approving, rejecting, adjusting level 2 and Stratio's rules and the domain profile are not
-here on purpose: genai-api only accepts them from a person's session in genai-ui
-(Settings › Guardrails).
+Approving, rejecting, turning a guardrail on or off, changing Stratio's guardrails and the
+domain profile are not here on purpose: genai-api only accepts them from a person's session in
+genai-ui (Settings › Guardrails).
 
 ENVIRONMENT
     GENAI_API_URL    Base URL of genai-api. Required.
@@ -17,7 +17,7 @@ ENVIRONMENT
     CA_CERT_PATH     CA bundle            (default /stratio/certs/ca.crt)
 
 USAGE
-    python3 guardrails.py overview                 # levels, customer guardrails, limits
+    python3 guardrails.py overview                 # Stratio's and customer guardrails, limits
     python3 guardrails.py get    <id>
     python3 guardrails.py create <file.json>       # body of POST /v1/guardrails/custom
     python3 guardrails.py update <id> <file.json>  # partial body (PATCH)
@@ -57,7 +57,7 @@ TIMEOUTS = {  # seconds; reads: 30
     "try": 120,
 }
 # Fields of a guardrail that /check takes as a candidate (a draft file has more: reason, tests).
-CANDIDATE_FIELDS = ("id", "name", "kind", "level", "scope", "definition", "excluded", "terms", "message", "action")
+CANDIDATE_FIELDS = ("id", "name", "kind", "scope", "definition", "excluded", "terms", "message", "action")
 
 
 def _context() -> ssl.SSLContext:
@@ -98,28 +98,35 @@ def call(method: str, path: str, body: dict | None = None, timeout: int = 30) ->
 
 def _overview_summary(d: dict) -> str:
     """Names, actions and status only. The criteria's descriptions and warnings stay out on
-    purpose: the level 1 ones describe instruction attacks in the words an attack uses, and
-    the platform's injection check on tool results would stop the session on reading them."""
+    purpose: some describe instruction attacks in the words an attack uses, and the
+    platform's injection check on tool results would stop the session on reading them."""
     lines = [
-        f"mode={d.get('mode')} language={d.get('language')} judge_running={d.get('judge_running')} "
-        f"saas={d.get('saas')}"
+        f"mode={d.get('mode')} language={d.get('language')} judge_running={d.get('judge_running')}"
     ]
-    for level in ("level1", "level2"):
-        for c in d.get(level, []):
-            adjusted = " (adjusted in genai-ui)" if c.get("adjustment") else ""
-            enabled = "" if c.get("enabled", True) else " disabled"
-            lines.append(f"  {level} {c['name']}: {c['action']}{enabled}{adjusted}")
-    guardrails = d.get("guardrails", [])
-    lines.append(
-        f"level1_editable={d.get('level1_editable')} (a new level 1 guardrail is only possible when true)"
-    )
-    for g in guardrails:
-        scope = " tools" if g.get("scope") == "tools" else ""
+    for c in d.get("criteria", []):
+        adjusted = " (changed in genai-ui)" if c.get("adjustment") else ""
+        enabled = "" if c.get("enabled", True) else " off"
+        lock = " locked" if c.get("locked") else ""
+        lines.append(f"  stratio criterion {c['name']}: {c['action']}{enabled}{lock}{adjusted}")
+    for r in d.get("stratio_rules", []):
+        effective = r.get("effective")
+        if effective is None:
+            state = "not running"
+        else:
+            state = effective.get("action") if effective.get("enabled") else "off"
+        follows = f" (follows {r['follows']})" if r.get("follows") else ""
+        adjusted = " (changed in genai-ui)" if r.get("adjustment") else ""
+        lock = " locked" if r.get("locked") else ""
+        lines.append(f"  stratio rule {r['name']}: {state}{follows}{lock}{adjusted}")
+    for g in d.get("guardrails", []):
+        scope = " tool" if g.get("scope") == "tool" else ""
+        off = " off" if g.get("enabled") is False else ""
         mod = g.get("modification") or {}
-        mod_txt = f" · modification {mod.get('status')} ({', '.join(mod.get('fields') or [])})" if mod else ""
+        fields = ", ".join(mod.get("fields") or [])
+        mod_txt = f" · modification {mod.get('status')} ({fields})" if mod else ""
         lines.append(
-            f"  customer {g['id']} [{g['status']}] level {g.get('level', 3)} {g['kind']}{scope} "
-            f"{g['action']} — {g['name']}{mod_txt}"
+            f"  customer {g['id']} [{g['status']}] {g['kind']}{scope} {g['action']}{off} "
+            f"— {g['name']}{mod_txt}"
         )
     limits = d.get("limits") or {}
     judge, rules = limits.get("judge_criteria") or {}, limits.get("rules") or {}

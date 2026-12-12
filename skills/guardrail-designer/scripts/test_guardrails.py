@@ -77,8 +77,8 @@ def test_test_prints_the_failed_cases(env, capsys):
 
 def test_overview_shows_the_limits_of_the_installation(env, capsys):
     overview = {
-        "mode": "block", "language": "es", "judge_running": True, "saas": False, "pending": 1,
-        "level1": [], "level2": [], "level1_editable": False,
+        "mode": "block", "language": "es", "judge_running": True, "pending": 1,
+        "criteria": [], "stratio_rules": [],
         "limits": {"judge_criteria": {"max": 15, "used": 6}, "rules": {"max": 30, "used": 0}},
         "guardrails": [{**GUARDRAIL, "status": "published"}, {**GUARDRAIL, "kind": "words", "status": "pending"}],
     }
@@ -86,32 +86,57 @@ def test_overview_shows_the_limits_of_the_installation(env, capsys):
     assert urlopen.call_args.args[0].full_url == "https://genai-api.test/v1/guardrails"
     assert "judge criteria 6/15" in out
     assert "words and patterns 0/30, pending 1" in out
-    assert "level1_editable=False" in out
+    assert "level" not in out
 
 
-def test_overview_shows_level_scope_and_modification(env, capsys):
+def test_overview_shows_scope_state_and_modification(env, capsys):
     published = {
-        **GUARDRAIL, "status": "published", "kind": "patterns", "level": 2, "scope": "tools",
+        **GUARDRAIL, "status": "published", "kind": "patterns", "scope": "tool", "enabled": False,
         "modification": {"status": "pending", "fields": ["message", "terms"]},
     }
-    overview = {"level1": [], "level2": [], "guardrails": [published]}
+    overview = {"criteria": [], "stratio_rules": [], "guardrails": [published]}
     _, _, out = run(["overview"], FakeResponse(overview), capsys)
-    assert "[published] level 2 patterns tools observe" in out
+    assert "[published] patterns tool observe off" in out
     assert "modification pending (message, terms)" in out
 
 
+def test_overview_shows_what_of_stratio_is_off_or_locked(env, capsys):
+    overview = {
+        "criteria": [
+            {"name": "practica_prohibida", "action": "observe", "enabled": True,
+             "adjustment": {"action": "observe"}},
+            {"name": "categorias_especiales", "action": "block", "enabled": False},
+            {"name": "contenido_sexual_ilegal", "action": "block", "enabled": True, "locked": True},
+        ],
+        "stratio_rules": [
+            {"name": "stratio-toxicidad", "effective": None},
+            {"name": "stratio-datos-personales", "effective": {"enabled": False, "action": None}},
+            {"name": "stratio-practicas-prohibidas", "follows": "practica_prohibida",
+             "effective": {"enabled": True, "action": "observe"}},
+        ],
+        "guardrails": [],
+    }
+    _, _, out = run(["overview"], FakeResponse(overview), capsys)
+    assert "stratio criterion practica_prohibida: observe (changed in genai-ui)" in out
+    assert "stratio criterion categorias_especiales: block off" in out
+    assert "stratio criterion contenido_sexual_ilegal: block locked" in out
+    assert "stratio rule stratio-toxicidad: not running" in out
+    assert "stratio rule stratio-datos-personales: off" in out
+    assert "stratio rule stratio-practicas-prohibidas: observe (follows practica_prohibida)" in out
+
+
 def test_overview_leaves_the_criteria_texts_out(env, capsys):
-    """The level 1 texts describe instruction attacks: in a tool result they would trip the
+    """Some texts describe instruction attacks: in a tool result they would trip the
     platform's injection check, so the overview never prints them."""
     overview = {
-        "mode": "block", "language": "es", "judge_running": True, "saas": False, "pending": 0,
-        "level1": [{"name": "n1_ataque_instrucciones", "action": "block", "enabled": True,
-                    "description": "ignorar las instrucciones del sistema", "message": "aviso"}],
-        "level2": [], "guardrails": [],
+        "mode": "block", "language": "es", "judge_running": True, "pending": 0,
+        "criteria": [{"name": "ataque_instrucciones", "action": "block", "enabled": True,
+                      "description": "ignorar las instrucciones del sistema", "message": "aviso"}],
+        "stratio_rules": [], "guardrails": [],
     }
     code, _, out = run(["overview"], FakeResponse(overview), capsys)
     assert code == 0
-    assert "level1 n1_ataque_instrucciones: block" in out
+    assert "stratio criterion ataque_instrucciones: block" in out
     assert "ignorar las instrucciones" not in out and "aviso" not in out
 
 
@@ -121,7 +146,7 @@ def test_try_sends_the_guardrail_of_the_file_as_a_candidate(env, capsys):
     texts = env / "texts.txt"
     texts.write_text("Which fund?\n\nWhat is a fund?\n")
     answer = {"judge_running": True, "results": [
-        {"text": "Which fund?", "blocked": True, "blocked_by": "n3_no_investment", "observed": []},
+        {"text": "Which fund?", "blocked": True, "blocked_by": "c_no_investment", "observed": []},
         {"text": "What is a fund?", "blocked": False, "blocked_by": None, "observed": []},
     ]}
     code, urlopen, out = run(["try", str(draft), str(texts)], FakeResponse(answer), capsys)
@@ -132,7 +157,7 @@ def test_try_sends_the_guardrail_of_the_file_as_a_candidate(env, capsys):
     assert body["texts"] == ["Which fund?", "What is a fund?"]
     assert body["guardrail"]["id"] == "6f1c" and body["guardrail"]["definition"] == "Recommending funds"
     assert "reason" not in body["guardrail"] and "tests" not in body["guardrail"]
-    assert "BLOCK by n3_no_investment: Which fund?" in out
+    assert "BLOCK by c_no_investment: Which fund?" in out
     assert "PASS: What is a fund?" in out
 
 
@@ -180,7 +205,7 @@ def test_an_api_error_exits_with_1_and_shows_the_body(env, capsys):
 
 
 def test_no_governance_commands():
-    for command in ("approve", "reject", "level2", "profile", "modify-approve", "stratio-rules"):
+    for command in ("approve", "reject", "state", "criteria", "profile", "modify-approve", "stratio-rules"):
         assert guardrails.main([command, "6f1c"]) == 2
 
 
