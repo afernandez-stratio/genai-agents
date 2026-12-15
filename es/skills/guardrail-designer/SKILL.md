@@ -122,7 +122,7 @@ Reglas de cada campo:
 - `terms` (palabras, patrones): hasta 200, de hasta 200 caracteres cada uno. Los patrones deben compilar en `re` de Python; ánclalos con `\b` cuando importe y evita el retroceso catastrófico.
 - `scope` (palabras, patrones): `user` o `tool` (paso 3). Omítelo para `user`.
 - `message`: lo que lee el usuario cuando actúa, en el `language` de la instalación (máx. 1000 caracteres): dice qué no se puede hacer y ofrece lo que sí. Sin mencionar guardarraíles, jueces ni nombres internos.
-- `action`: `observe` (lo anota sin bloquear) salvo que el usuario pida `block`. Si preguntas, la opción recomendada es `observe`: observar primero enseña el tráfico real y, una vez publicado, un administrador puede pasarlo a bloquear (o apagarlo) al momento en genai-ui.
+- `action`: `observe` (lo anota sin bloquear) salvo que el usuario pida `block`. Si preguntas, ofrece `observe` primero y márcala como la opción recomendada; nunca marques `block` como recomendada, aunque el modo de la instalación sea `block`. Observar primero enseña el tráfico real y, una vez publicado, un administrador puede pasarlo a bloquear (o apagarlo) al momento en genai-ui.
 
 ### La batería de pruebas
 

@@ -122,7 +122,7 @@ Rules for each field:
 - `terms` (words, patterns): up to 200, each up to 200 characters. Patterns must compile in Python `re`; anchor them with `\b` when it matters and avoid catastrophic backtracking.
 - `scope` (words, patterns): `user` or `tool` (step 3). Leave it out for `user`.
 - `message`: what the user reads when it acts, in the installation `language` (max 1000 characters): says what cannot be done and offers what can. No mention of guardrails, judges or internal names.
-- `action`: `observe` (logs it without blocking) unless the user asks for `block`. When you ask, `observe` is the recommended option: observing first shows the real traffic, and once it is published an administrator can move it to block (or turn it off) at once in genai-ui.
+- `action`: `observe` (logs it without blocking) unless the user asks for `block`. If you ask, offer `observe` first and mark it as the recommended option; never mark `block` as recommended, even when the installation's mode is `block`. Observing first shows the real traffic, and once it is published an administrator can move it to block (or turn it off) at once in genai-ui.
 
 ### The test battery
 
