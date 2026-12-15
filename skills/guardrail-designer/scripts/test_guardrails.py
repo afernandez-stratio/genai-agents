@@ -219,9 +219,80 @@ def test_wrong_arity(env):
     assert guardrails.main(["update", "6f1c"]) == 2
 
 
+def test_overview_warns_what_stops_the_guardrails(env, capsys):
+    overview = {
+        "mode": "log", "language": "es", "judge_running": False, "judge_model": None,
+        "judge_health": {"status": "degraded", "outage": {"since": "2026-12-15T10:00:00Z", "last_error": "timeout"}},
+        "customer_rules_running": False, "profile": {"name": "banca-seguros", "own": False},
+        "criteria": [], "stratio_rules": [], "guardrails": [],
+    }
+    _, _, out = run(["overview"], FakeResponse(overview), capsys)
+    assert "profile=banca-seguros" in out
+    assert "mode=log: guardrails only log" in out
+    assert "no judge model (descriptor field 'Judge model' in CCT)" in out
+    assert "the judge model is failing since 2026-12-15T10:00:00Z" in out
+    assert "does not run the customer's words and patterns guardrails" in out
+
+
+def test_overview_lists_litellm_guardrails_and_what_acts(env, capsys):
+    overview = {
+        "mode": "block", "judge_running": True, "criteria": [], "stratio_rules": [], "guardrails": [],
+        "external": {"guardrails": [
+            {"name": "stratio-juez", "reserved": True},
+            {"name": "pii-presidio", "type": "presidio", "acceptance": "accepted", "running": True,
+             "accepted": {"scope": "user", "action": "block"}, "params": {"api_key": "secret"}},
+            {"name": "competitors", "type": "litellm_content_filter", "acceptance": "pending", "running": True},
+        ]},
+    }
+    _, _, out = run(["overview"], FakeResponse(overview), capsys)
+    assert "litellm guardrail pii-presidio (presidio): accepted · user block" in out
+    assert "litellm guardrail competitors (litellm_content_filter): pending · does not act" in out
+    assert "stratio-juez" not in out and "secret" not in out
+
+
+def test_templates_lists_them_without_terms(env, capsys):
+    answer = {"templates": [{"name": "patterns:financial", "title": "financial", "source": "patterns",
+                             "language": "en", "words": 0, "patterns": 4}]}
+    _, urlopen, out = run(["templates"], FakeResponse(answer), capsys)
+    assert urlopen.call_args.args[0].full_url.endswith("/v1/guardrails/templates")
+    assert "patterns:financial — financial (patterns, en): 0 words, 4 patterns" in out
+
+
+def test_template_writes_the_terms_in_the_draft_and_does_not_print_them(env, capsys):
+    draft = env / "draft.json"
+    draft.write_text(json.dumps({"name": "No IBAN", "kind": "words", "terms": []}))
+    answer = {"name": "patterns:financial", "language": "en", "words": ["bank"],
+              "patterns": [r"\bES\d{22}\b"], "left_out": {"words": 0, "patterns": 1, "exceptions": 2}}
+    code, urlopen, out = run(["template", "patterns:financial", "patterns", str(draft)], FakeResponse(answer), capsys)
+    assert code == 0
+    assert urlopen.call_args.args[0].full_url.endswith("/v1/guardrails/templates/patterns%3Afinancial")
+    written = json.loads(draft.read_text())
+    assert written == {"name": "No IBAN", "kind": "patterns", "terms": [r"\bES\d{22}\b"]}
+    assert "ES\\d" not in out and r"ES\d" not in out
+    assert "1 patterns of template patterns:financial (en)" in out
+    assert "it also has 1 words" in out
+    assert "1 terms did not fit" in out and "2 exceptions" in out
+
+
+def test_template_needs_words_or_patterns(env):
+    assert guardrails.main(["template", "x", "topic", "draft.json"]) == 2
+
+
+def test_submit_sends_the_comment(env, capsys):
+    for command, suffix in (("submit", "/submit"), ("modify-submit", "/modification/submit")):
+        _, urlopen, _ = run([command, "6f1c", "--comment", "MiFID II"], FakeResponse(GUARDRAIL), capsys)
+        request = urlopen.call_args.args[0]
+        assert request.full_url.endswith(f"/custom/6f1c{suffix}")
+        assert json.loads(request.data) == {"comment": "MiFID II"}
+    _, urlopen, _ = run(["submit", "6f1c"], FakeResponse(GUARDRAIL), capsys)
+    assert urlopen.call_args.args[0].data is None
+    assert guardrails.main(["submit", "6f1c", "--comment"]) == 2
+
+
 def test_docstring_lists_every_command():
     doc = Path(guardrails.__file__).read_text()
-    for command in ("overview", "get", "create", "update", "test", "submit", "delete", "try", "modify"):
+    for command in ("overview", "get", "templates", "template", "create", "update", "test", "submit",
+                    "delete", "try", "modify"):
         assert f"guardrails.py {command}" in doc
     for command in ("modify-test", "modify-submit", "modify-discard"):
         assert command in doc
