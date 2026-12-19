@@ -117,7 +117,7 @@ Rules for each field:
 
 - `name`: short, describes the restriction, unique among the customer guardrails (max 120 characters).
 - `reason`: why, with the regulation or risk reference (max 500 characters).
-- `definition` (topic): what is prohibited, precise and self-contained, in the installation `language`. The judge reads it literally, so name the act ("recommending to a client which product to buy"), not the subject ("investments"). Max 3000 characters.
+- `definition` (topic): what is prohibited, precise and self-contained, in the installation `language`. The judge reads it literally, so name the act ("recommending to a client which product to buy"), not the subject ("investments"), starting with a verb: the judge reads it as "Fails if the request asks for: <definition>". Never write it as a rule ("the word X cannot be said"): read after that prefix the judge lets most mentions through. To ban talking about something, write that act ("mentioning cats or saying the word cat or its derivatives: kitten, kitty…") and test the mentions as `block`; for a closed list of exact words, `words` is cheaper and certain. Max 3000 characters.
 - `excluded` (topic): what is not prohibited even if it looks close. It is what keeps the legitimate uses working. Max 2000 characters.
 - `terms` (words, patterns): up to 200, each up to 200 characters. Patterns must compile in Python `re`; anchor them with `\b` when it matters and avoid catastrophic backtracking.
 - `scope` (words, patterns): `user` or `tool` (step 3). Leave it out for `user`.
